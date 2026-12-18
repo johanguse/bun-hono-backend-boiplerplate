@@ -85,6 +85,12 @@ export const customerSubscriptions = pgTable("customer_subscriptions", {
   trialStart: timestamp("trial_start", { withTimezone: true }),
   trialEnd: timestamp("trial_end", { withTimezone: true }),
 
+  // Scheduled plan change (e.g. downgrade taking effect at period end)
+  scheduledPlanName: varchar("scheduled_plan_name", { length: 50 }),
+  scheduledBillingCycle: varchar("scheduled_billing_cycle", { length: 20 }),
+  scheduledChangeAt: timestamp("scheduled_change_at", { withTimezone: true }),
+  lastStripeEventCreatedAt: timestamp("last_stripe_event_created_at", { withTimezone: true }),
+
   // Usage tracking
   currentUsersCount: integer("current_users_count").default(0).notNull(),
   currentProjectsCount: integer("current_projects_count").default(0).notNull(),
@@ -150,9 +156,24 @@ export const billingHistoryRelations = relations(billingHistory, ({ one }) => ({
   }),
 }));
 
+export const stripeWebhookEvents = pgTable("stripe_webhook_events", {
+  id: serial("id").primaryKey(),
+  eventId: varchar("event_id", { length: 120 }).unique().notNull(),
+  eventType: varchar("event_type", { length: 120 }).notNull(),
+  status: varchar("status", { length: 20 }).default("received").notNull(), // received, processing, processed, failed
+  attempts: integer("attempts").default(0).notNull(),
+  stripeCreatedAt: timestamp("stripe_created_at", { withTimezone: true }),
+  processedAt: timestamp("processed_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()),
+});
+
 export type SubscriptionPlan = typeof subscriptionPlans.$inferSelect;
 export type NewSubscriptionPlan = typeof subscriptionPlans.$inferInsert;
 export type CustomerSubscription = typeof customerSubscriptions.$inferSelect;
 export type NewCustomerSubscription = typeof customerSubscriptions.$inferInsert;
 export type BillingHistory = typeof billingHistory.$inferSelect;
 export type NewBillingHistory = typeof billingHistory.$inferInsert;
+export type StripeWebhookEvent = typeof stripeWebhookEvents.$inferSelect;
+export type NewStripeWebhookEvent = typeof stripeWebhookEvents.$inferInsert;

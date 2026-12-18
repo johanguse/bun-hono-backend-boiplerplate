@@ -4,15 +4,15 @@
  * API endpoints for tax information and NFS-e management
  */
 
+import { zValidator } from "@hono/zod-validator";
+import { createHmac, timingSafeEqual } from "crypto";
+import { desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { zValidator } from "@hono/zod-validator";
-import { eq, desc } from "drizzle-orm";
 import { db } from "../../db";
-import { userTaxInfo, nfse } from "../../db/schema";
+import { nfse, userTaxInfo } from "../../db/schema";
 import { env } from "../../lib/env";
 import { authMiddleware, requireAuth } from "../../middleware";
-import { createHmac, timingSafeEqual } from "crypto";
 
 // IBGE API city response type
 interface IBGECity {

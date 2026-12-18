@@ -1,7 +1,7 @@
-import { Hono } from "hono";
-import { env } from "../lib/env";
 import { chat, toServerSentEventsResponse } from "@tanstack/ai";
 import { openRouterText } from "@tanstack/ai-openrouter";
+import { Hono } from "hono";
+import { env } from "../lib/env";
 
 const router = new Hono();
 

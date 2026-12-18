@@ -15,8 +15,10 @@ import {
 import {
   authMiddleware,
   authRateLimiter,
+  getTurnstileSiteKey,
   passwordResetRateLimiter,
   requireAuth,
+  requireAuthTurnstile,
 } from "../../middleware";
 import {
   sendPasswordResetEmail,
@@ -26,6 +28,7 @@ import {
 import onboardingRoutes from "./onboarding";
 import otpRoutes from "./otp";
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
@@ -57,70 +60,184 @@ function clearSessionCookie(c: Context): void {
 }
 
 /**
+ * Public Cloudflare Turnstile site key config
+ * GET /auth/turnstile
+ */
+auth.get("/turnstile", (c) => {
+  return c.json({ siteKey: getTurnstileSiteKey() });
+});
+
+function getOAuthProviderFlags() {
+  return [
+    {
+      id: "google",
+      name: "Google",
+      enabled: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    },
+    {
+      id: "github",
+      name: "GitHub",
+      enabled: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+    },
+  ];
+}
+
+/**
+ * List configured OAuth providers (FastAPI parity)
+ * GET /auth/oauth/providers
+ */
+auth.get("/oauth/providers", (c) => {
+  return c.json({ providers: getOAuthProviderFlags() });
+});
+
+/**
+ * List configured social provider IDs
+ * GET /auth/social-providers
+ */
+auth.get("/social-providers", (c) => {
+  return c.json({
+    providers: getOAuthProviderFlags()
+      .filter((p) => p.enabled)
+      .map((p) => p.id),
+  });
+});
+
+/**
+ * Connected OAuth accounts for current user
+ * GET /auth/oauth/connected
+ */
+auth.get("/oauth/connected", authMiddleware, requireAuth, async (c) => {
+  const user = c.get("user");
+  return c.json({
+    connected: user?.oauthProvider ? [{ provider: user.oauthProvider, connected: true }] : [],
+    has_password: Boolean(user?.hashedPassword),
+  });
+});
+
+/**
+ * Change password while authenticated
+ * POST /auth/change-password
+ */
+auth.post(
+  "/change-password",
+  authMiddleware,
+  requireAuth,
+  zValidator("json", changePasswordSchema),
+  async (c) => {
+    const user = c.get("user");
+    const { current_password, new_password } = c.req.valid("json");
+
+    if (!user?.hashedPassword) {
+      return c.json(
+        {
+          detail: {
+            error: "INVALID_CURRENT_PASSWORD",
+            message: "Current password is incorrect.",
+          },
+        },
+        400,
+      );
+    }
+
+    const isValid = await Bun.password.verify(current_password, user.hashedPassword);
+    if (!isValid) {
+      return c.json(
+        {
+          detail: {
+            error: "INVALID_CURRENT_PASSWORD",
+            message: "Current password is incorrect.",
+          },
+        },
+        400,
+      );
+    }
+
+    const hashedPassword = await Bun.password.hash(new_password, {
+      algorithm: "argon2id",
+      memoryCost: 19456,
+      timeCost: 2,
+    });
+
+    await db
+      .update(users)
+      .set({ hashedPassword, updatedAt: new Date() })
+      .where(eq(users.id, user.id));
+
+    return c.json({ success: true, message: "Password updated successfully" });
+  },
+);
+
+/**
  * Login with email and password
  * POST /auth/jwt/login
  */
-auth.post("/jwt/login", authRateLimiter, zValidator("json", loginSchema), async (c) => {
-  const { email, password } = c.req.valid("json");
+auth.post(
+  "/jwt/login",
+  authRateLimiter,
+  requireAuthTurnstile,
+  zValidator("json", loginSchema),
+  async (c) => {
+    const { email, password } = c.req.valid("json");
 
-  try {
-    // Find user
-    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    try {
+      // Find user
+      const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
-    if (!user || !user.hashedPassword) {
-      return c.json({ detail: "Invalid email or password" }, 400);
-    }
+      if (!user || !user.hashedPassword) {
+        return c.json({ detail: "Invalid email or password" }, 400);
+      }
 
-    // Verify password
-    const isValid = await Bun.password.verify(password, user.hashedPassword);
-    if (!isValid) {
-      return c.json({ detail: "Invalid email or password" }, 400);
-    }
+      // Verify password
+      const isValid = await Bun.password.verify(password, user.hashedPassword);
+      if (!isValid) {
+        return c.json({ detail: "Invalid email or password" }, 400);
+      }
 
-    // Check if user is active
-    if (!user.isActive) {
-      return c.json({ detail: "Account is disabled" }, 400);
-    }
+      // Check if user is active
+      if (!user.isActive) {
+        return c.json({ detail: "Account is disabled" }, 400);
+      }
 
-    // Create JWT token
-    const token = await createJWT({
-      userId: user.id,
-      email: user.email,
-      name: user.name || undefined,
-      role: user.role,
-    });
-
-    // Set session cookie
-    setSessionCookie(c, token);
-
-    const expiresAt = new Date(Date.now() + env.JWT_LIFETIME_SECONDS * 1000).toISOString();
-
-    return c.json({
-      access_token: token,
-      token_type: "bearer",
-      user: {
-        id: String(user.id),
+      // Create JWT token
+      const token = await createJWT({
+        userId: user.id,
         email: user.email,
-        name: user.name,
-        emailVerified: user.isVerified,
+        name: user.name || undefined,
         role: user.role,
-        is_verified: user.isVerified,
-        is_superuser: user.isSuperuser,
-        onboarding_completed: user.onboardingCompleted,
-        onboarding_step: user.onboardingStep,
-        createdAt: user.createdAt?.toISOString() || null,
-        updatedAt: user.updatedAt?.toISOString() || null,
-      },
-      session: {
-        token,
-        expiresAt,
-      },
-    });
-  } catch (error) {
-    console.error("Login error:", error);
-    return c.json({ detail: "Login failed" }, 500);
-  }
-});
+      });
+
+      // Set session cookie
+      setSessionCookie(c, token);
+
+      const expiresAt = new Date(Date.now() + env.JWT_LIFETIME_SECONDS * 1000).toISOString();
+
+      return c.json({
+        access_token: token,
+        token_type: "bearer",
+        user: {
+          id: String(user.id),
+          email: user.email,
+          name: user.name,
+          emailVerified: user.isVerified,
+          role: user.role,
+          is_verified: user.isVerified,
+          is_superuser: user.isSuperuser,
+          onboarding_completed: user.onboardingCompleted,
+          onboarding_step: user.onboardingStep,
+          createdAt: user.createdAt?.toISOString() || null,
+          updatedAt: user.updatedAt?.toISOString() || null,
+        },
+        session: {
+          token,
+          expiresAt,
+        },
+      });
+    } catch (error) {
+      console.error("Login error:", error);
+      return c.json({ detail: "Login failed" }, 500);
+    }
+  },
+);
 
 /**
  * Logout
@@ -135,63 +252,69 @@ auth.post("/jwt/logout", authMiddleware, requireAuth, async (c) => {
  * Register new user
  * POST /auth/register
  */
-auth.post("/register", authRateLimiter, zValidator("json", registerSchema), async (c) => {
-  const { email, password, name } = c.req.valid("json");
+auth.post(
+  "/register",
+  authRateLimiter,
+  requireAuthTurnstile,
+  zValidator("json", registerSchema),
+  async (c) => {
+    const { email, password, name } = c.req.valid("json");
 
-  try {
-    // Check if user exists
-    const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    try {
+      // Check if user exists
+      const [existing] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
-    if (existing) {
-      return c.json({ detail: "REGISTER_USER_ALREADY_EXISTS" }, 400);
-    }
+      if (existing) {
+        return c.json({ detail: "REGISTER_USER_ALREADY_EXISTS" }, 400);
+      }
 
-    // Hash password
-    const hashedPassword = await Bun.password.hash(password, {
-      algorithm: "argon2id",
-      memoryCost: 19456,
-      timeCost: 2,
-    });
+      // Hash password
+      const hashedPassword = await Bun.password.hash(password, {
+        algorithm: "argon2id",
+        memoryCost: 19456,
+        timeCost: 2,
+      });
 
-    // Create user
-    const [user] = await db
-      .insert(users)
-      .values({
-        email,
-        hashedPassword,
-        name: name || null,
-        isActive: true,
-        isSuperuser: false,
-        isVerified: false,
-        onboardingCompleted: false,
-        onboardingStep: 0,
-      })
-      .returning();
+      // Create user
+      const [user] = await db
+        .insert(users)
+        .values({
+          email,
+          hashedPassword,
+          name: name || null,
+          isActive: true,
+          isSuperuser: false,
+          isVerified: false,
+          onboardingCompleted: false,
+          onboardingStep: 0,
+        })
+        .returning();
 
-    // Send verification email
-    const verifyToken = await createVerificationToken(email);
-    await sendVerificationEmail(email, verifyToken, name);
+      // Send verification email
+      const verifyToken = await createVerificationToken(email);
+      await sendVerificationEmail(email, verifyToken, name);
 
-    // Send welcome email
-    await sendWelcomeEmail(email, name);
+      // Send welcome email
+      await sendWelcomeEmail(email, name);
 
-    if (!user) {
+      if (!user) {
+        return c.json({ detail: "Registration failed" }, 500);
+      }
+
+      return c.json({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        is_active: user.isActive,
+        is_superuser: user.isSuperuser,
+        is_verified: user.isVerified,
+      });
+    } catch (error) {
+      console.error("Registration error:", error);
       return c.json({ detail: "Registration failed" }, 500);
     }
-
-    return c.json({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      is_active: user.isActive,
-      is_superuser: user.isSuperuser,
-      is_verified: user.isVerified,
-    });
-  } catch (error) {
-    console.error("Registration error:", error);
-    return c.json({ detail: "Registration failed" }, 500);
-  }
-});
+  },
+);
 
 /**
  * Request password reset
@@ -200,6 +323,7 @@ auth.post("/register", authRateLimiter, zValidator("json", registerSchema), asyn
 auth.post(
   "/forgot-password",
   passwordResetRateLimiter,
+  requireAuthTurnstile,
   zValidator("json", forgotPasswordSchema),
   async (c) => {
     const { email } = c.req.valid("json");
@@ -232,9 +356,14 @@ auth.post(
 auth.post(
   "/reset-password",
   passwordResetRateLimiter,
+  requireAuthTurnstile,
   zValidator("json", resetPasswordSchema),
   async (c) => {
-    const { email, token, password } = c.req.valid("json");
+    const { email, token, password, new_password } = c.req.valid("json");
+    const resolvedPassword = new_password ?? password;
+    if (!resolvedPassword) {
+      return c.json({ detail: "Password must be at least 8 characters" }, 400);
+    }
 
     try {
       // Verify token
@@ -252,7 +381,7 @@ auth.post(
       }
 
       // Hash new password
-      const hashedPassword = await Bun.password.hash(password, {
+      const hashedPassword = await Bun.password.hash(resolvedPassword, {
         algorithm: "argon2id",
         memoryCost: 19456,
         timeCost: 2,
@@ -286,12 +415,8 @@ auth.post(
     try {
       const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
 
-      if (!user) {
-        return c.json({ success: true }); // Don't reveal if user exists
-      }
-
-      if (user.isVerified) {
-        return c.json({ detail: "VERIFY_USER_ALREADY_VERIFIED" }, 400);
+      if (!user || user.isVerified) {
+        return c.json({ success: true }); // Uniform response to prevent account enumeration
       }
 
       const token = await createVerificationToken(email);

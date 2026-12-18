@@ -52,12 +52,13 @@ In the Railway dashboard, add these variables:
 | `JWT_SECRET` | Min 16 chars - use `${{secret(32)}}` |
 | `FRONTEND_URL` | Your frontend URL |
 
-#### Optional - Email (Resend)
+#### Optional - Email (Cloudflare Email Service)
 
 | Variable | Description |
 |----------|-------------|
-| `RESEND_API_KEY` | Resend API key |
-| `RESEND_FROM_EMAIL` | Sender email address |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
+| `CLOUDFLARE_EMAIL_API_TOKEN` | API token with Email Sending permission |
+| `CLOUDFLARE_FROM_EMAIL` | Sender email address |
 
 #### Optional - Payments (Stripe)
 

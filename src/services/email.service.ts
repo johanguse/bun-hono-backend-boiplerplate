@@ -1,9 +1,63 @@
-import { Resend } from "resend";
 import { env } from "../lib/env";
 
-// Initialize Resend client
-const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
-const fromEmail = env.RESEND_FROM_EMAIL || "noreply@example.com";
+type SendEmailArgs = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+};
+
+type CloudflareEmailResponse = {
+  success?: boolean;
+  errors?: Array<{ code: number; message: string }>;
+  messages?: Array<{ code: number; message: string }>;
+};
+
+const fromEmail = env.CLOUDFLARE_FROM_EMAIL || "noreply@example.com";
+
+function canSendEmail(): boolean {
+  return Boolean(
+    env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_EMAIL_API_TOKEN && env.CLOUDFLARE_FROM_EMAIL,
+  );
+}
+
+async function sendEmail(args: SendEmailArgs): Promise<boolean> {
+  if (!canSendEmail()) {
+    console.warn("[DEV] Cloudflare Email credentials missing; skipping email send.");
+    return true;
+  }
+
+  try {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/email/sending/send`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.CLOUDFLARE_EMAIL_API_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: args.to,
+          subject: args.subject,
+          html: args.html,
+          text: args.text,
+        }),
+      },
+    );
+
+    const result = (await response.json().catch(() => null)) as CloudflareEmailResponse | null;
+    if (!response.ok || result?.success === false) {
+      console.error("Failed to send email:", result ?? response.statusText);
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error("Failed to send email:", error);
+    return false;
+  }
+}
 
 /**
  * Send OTP email for passwordless authentication
@@ -13,17 +67,15 @@ export async function sendOTPEmail(
   code: string,
   name?: string | null,
 ): Promise<boolean> {
-  if (!resend) {
+  if (!canSendEmail()) {
     console.warn(`[DEV] OTP code for ${email}: ${code}`);
     return true;
   }
 
-  try {
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: email,
-      subject: "Your verification code",
-      html: `
+  return sendEmail({
+    to: email,
+    subject: "Your verification code",
+    html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>Hello${name ? ` ${name}` : ""}!</h2>
           <p>Your verification code is:</p>
@@ -34,18 +86,8 @@ export async function sendOTPEmail(
           <p>If you didn't request this code, you can safely ignore this email.</p>
         </div>
       `,
-    });
-
-    if (error) {
-      console.error("Failed to send OTP email:", error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Failed to send OTP email:", error);
-    return false;
-  }
+    text: `Your verification code is ${code}. This code expires in 15 minutes.`,
+  });
 }
 
 /**
@@ -60,17 +102,15 @@ export async function sendVerificationEmail(
     env.FRONTEND_URL
   }/auth/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
 
-  if (!resend) {
+  if (!canSendEmail()) {
     console.warn(`[DEV] Verification URL for ${email}: ${verifyUrl}`);
     return true;
   }
 
-  try {
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: email,
-      subject: "Verify your email address",
-      html: `
+  return sendEmail({
+    to: email,
+    subject: "Verify your email address",
+    html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>Hello${name ? ` ${name}` : ""}!</h2>
           <p>Please verify your email address by clicking the button below:</p>
@@ -84,18 +124,8 @@ export async function sendVerificationEmail(
           <p>This link expires in 24 hours.</p>
         </div>
       `,
-    });
-
-    if (error) {
-      console.error("Failed to send verification email:", error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Failed to send verification email:", error);
-    return false;
-  }
+    text: `Verify your email address: ${verifyUrl}`,
+  });
 }
 
 /**
@@ -110,17 +140,15 @@ export async function sendPasswordResetEmail(
     env.FRONTEND_URL
   }/auth/reset-password?token=${token}&email=${encodeURIComponent(email)}`;
 
-  if (!resend) {
+  if (!canSendEmail()) {
     console.warn(`[DEV] Password reset URL for ${email}: ${resetUrl}`);
     return true;
   }
 
-  try {
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: email,
-      subject: "Reset your password",
-      html: `
+  return sendEmail({
+    to: email,
+    subject: "Reset your password",
+    html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>Hello${name ? ` ${name}` : ""}!</h2>
           <p>You requested to reset your password. Click the button below to proceed:</p>
@@ -135,35 +163,23 @@ export async function sendPasswordResetEmail(
           <p>If you didn't request a password reset, you can safely ignore this email.</p>
         </div>
       `,
-    });
-
-    if (error) {
-      console.error("Failed to send password reset email:", error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Failed to send password reset email:", error);
-    return false;
-  }
+    text: `Reset your password: ${resetUrl}`,
+  });
 }
 
 /**
  * Send welcome email after registration
  */
 export async function sendWelcomeEmail(email: string, name?: string | null): Promise<boolean> {
-  if (!resend) {
+  if (!canSendEmail()) {
     console.warn(`[DEV] Welcome email would be sent to ${email}`);
     return true;
   }
 
-  try {
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: email,
-      subject: "Welcome to our platform!",
-      html: `
+  return sendEmail({
+    to: email,
+    subject: "Welcome to our platform!",
+    html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>Welcome${name ? ` ${name}` : ""}!</h2>
           <p>Thank you for joining our platform. We're excited to have you on board!</p>
@@ -183,18 +199,8 @@ export async function sendWelcomeEmail(email: string, name?: string | null): Pro
           <p>If you have any questions, feel free to reach out to our support team.</p>
         </div>
       `,
-    });
-
-    if (error) {
-      console.error("Failed to send welcome email:", error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Failed to send welcome email:", error);
-    return false;
-  }
+    text: `Welcome${name ? ` ${name}` : ""}! Visit ${env.FRONTEND_URL}/dashboard to get started.`,
+  });
 }
 
 /**
@@ -209,17 +215,15 @@ export async function sendInvitationEmail(
 ): Promise<boolean> {
   const inviteUrl = `${env.FRONTEND_URL}/invitations/accept?token=${token}`;
 
-  if (!resend) {
+  if (!canSendEmail()) {
     console.warn(`[DEV] Invitation URL for ${email}: ${inviteUrl}`);
     return true;
   }
 
-  try {
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: email,
-      subject: `You've been invited to join ${organizationName}`,
-      html: `
+  return sendEmail({
+    to: email,
+    subject: `You've been invited to join ${organizationName}`,
+    html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2>You've been invited!</h2>
           <p>${inviterName} has invited you to join <strong>${organizationName}</strong>.</p>
@@ -238,16 +242,6 @@ export async function sendInvitationEmail(
           <p>This invitation expires in 7 days.</p>
         </div>
       `,
-    });
-
-    if (error) {
-      console.error("Failed to send invitation email:", error);
-      return false;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Failed to send invitation email:", error);
-    return false;
-  }
+    text: `${inviterName} invited you to join ${organizationName}. Accept the invitation: ${inviteUrl}`,
+  });
 }

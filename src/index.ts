@@ -6,14 +6,14 @@ import { secureHeaders } from "hono/secure-headers";
 import { env } from "./lib/env";
 import { openApiSpec } from "./lib/openapi";
 import { captureException } from "./lib/sentry";
-import { corsMiddleware, loggerMiddleware } from "./middleware";
+import { corsMiddleware, csrfMiddleware, loggerMiddleware } from "./middleware";
 
 // Import routes
 import authRouter from "./routes/auth";
 import onboardingRouter from "./routes/auth/onboarding";
 import otpRouter from "./routes/auth/otp";
-import fiscalRouter from "./routes/fiscal";
 import chatRouter from "./routes/chat";
+import fiscalRouter from "./routes/fiscal";
 import healthRouter from "./routes/health";
 import organizationsRouter from "./routes/organizations";
 import projectsRouter from "./routes/projects";
@@ -27,6 +27,7 @@ const app = new Hono();
 
 // Global middleware
 app.use("*", corsMiddleware);
+app.use("*", csrfMiddleware);
 app.use("*", secureHeaders());
 app.use("*", prettyJSON());
 

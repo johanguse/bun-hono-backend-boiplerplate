@@ -60,10 +60,21 @@ export const forgotPasswordSchema = z.object({
   email: z.email(),
 });
 
-export const resetPasswordSchema = z.object({
-  email: z.email(),
-  token: z.string(),
-  password: z.string().min(8),
+export const resetPasswordSchema = z
+  .object({
+    email: z.email(),
+    token: z.string().min(1),
+    password: z.string().min(8).optional(),
+    new_password: z.string().min(8).optional(),
+  })
+  .refine((data) => Boolean(data.password || data.new_password), {
+    message: "Password must be at least 8 characters",
+    path: ["password"],
+  });
+
+export const changePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8).max(128),
 });
 
 export const verifyEmailSchema = z.object({

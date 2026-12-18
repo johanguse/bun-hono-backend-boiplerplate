@@ -122,6 +122,8 @@ orgsRouter.post("/", orgRateLimiter, zValidator("json", createOrgSchema), async 
         active_projects: org.activeProjects,
         created_at: org.createdAt?.toISOString(),
         updated_at: org.updatedAt?.toISOString(),
+        my_role: "owner",
+        metadata: { role: "owner" },
       },
       201,
     );
@@ -177,6 +179,7 @@ orgsRouter.get("/", zValidator("query", paginationSchema), async (c) => {
         created_at: m.organization.createdAt?.toISOString(),
         updated_at: m.organization.updatedAt?.toISOString(),
         my_role: m.role,
+        metadata: { role: m.role },
       })),
       total: Number(count),
       page,

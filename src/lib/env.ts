@@ -17,10 +17,12 @@ const envSchema = z.object({
   // Frontend
   FRONTEND_URL: z.url().default("http://localhost:5173"),
 
-  // Email (Resend) - accepts "Name <email>" format or plain email
-  RESEND_API_KEY: z.string().optional(),
-  RESEND_FROM_EMAIL: z
+  // Email (Cloudflare Email REST API)
+  CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+  CLOUDFLARE_EMAIL_API_TOKEN: z.string().optional(),
+  CLOUDFLARE_FROM_EMAIL: z
     .string()
+    .optional()
     .transform((val) => (val === "" ? undefined : val))
     .pipe(
       z
@@ -53,6 +55,7 @@ const envSchema = z.object({
   // AI / OpenRouter
   OPENROUTER_API_KEY: z
     .string()
+    .optional()
     .transform((val) => (val === "" ? undefined : val))
     .pipe(z.string().optional()),
   AI_MAX_TOKENS: z.coerce.number().default(2048),
@@ -61,8 +64,13 @@ const envSchema = z.object({
   // Sentry
   SENTRY_DSN: z
     .string()
+    .optional()
     .transform((val) => (val === "" ? undefined : val))
     .pipe(z.url().optional()),
+
+  // Cloudflare Turnstile (optional)
+  TURNSTILE_SITE_KEY: z.string().optional(),
+  TURNSTILE_SECRET_KEY: z.string().optional(),
 
   // Fiscal Nacional (Brazilian tax info + NFS-e) - disabled unless explicitly enabled.
   // Billing/subscriptions via Stripe work fully without this feature.

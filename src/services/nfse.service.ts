@@ -6,10 +6,10 @@
 
 import { eq } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import { FiscalNacionalClient, type FiscalNacionalConfig } from "./fiscal-nacional";
-import { CurrencyConversionService } from "./currency-conversion.service";
-import { nfse, userTaxInfo } from "../db/schema";
 import type * as schema from "../db/schema";
+import { nfse, userTaxInfo } from "../db/schema";
+import { CurrencyConversionService } from "./currency-conversion.service";
+import { FiscalNacionalClient, type FiscalNacionalConfig } from "./fiscal-nacional";
 
 export class NFSeService {
   private readonly fiscalClient: FiscalNacionalClient;

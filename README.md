@@ -52,10 +52,18 @@ Required environment variables:
 
 Optional (for full functionality):
 
+<<<<<<< Updated upstream
 - `RESEND_API_KEY` - For email sending
 - `RESEND_FROM_EMAIL` - From email (supports "Name <email>" format)
 - `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PUBLIC_KEY` - For payments/billing
 - `STRIPE_API_VERSION` - Stripe API version (must match what the installed `stripe` package's types expect; defaults to `2026-02-25.clover`)
+=======
+- `CLOUDFLARE_ACCOUNT_ID` - Cloudflare account ID for Email Service
+- `CLOUDFLARE_EMAIL_API_TOKEN` - API token with Email Sending permission
+- `CLOUDFLARE_FROM_EMAIL` - Sender email (supports "Name <email>" format)
+- `STRIPE_SECRET_KEY` - For payments
+- `STRIPE_WEBHOOK_SECRET` - For Stripe webhooks
+>>>>>>> Stashed changes
 - `R2_*` - For Cloudflare R2 file storage
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` - For OAuth login
 - `OPENROUTER_API_KEY` / `AI_MODEL` / `AI_MAX_TOKENS` - For the AI chat endpoint
@@ -403,7 +411,6 @@ src/
 │   ├── env.ts            # Environment validation (Zod)
 │   ├── jwt.ts            # JWT utilities
 │   ├── r2.ts             # Cloudflare R2 client
-│   ├── resend.ts         # Email client
 │   ├── sentry.ts         # Sentry initialization
 │   └── stripe.ts         # Stripe client
 ├── middleware/
